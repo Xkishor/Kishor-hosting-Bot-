@@ -1,3 +1,4 @@
+import html as html_lib
 import asyncio
 import os
 import sys
@@ -25,11 +26,11 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-TOKEN = os.getenv('BOT_TOKEN')
-OWNER_ID_STR = os.getenv('OWNER_ID')
-ADMIN_ID_STR = os.getenv('ADMIN_ID')
-YOUR_USERNAME = os.getenv('YOUR_USERNAME')
-UPDATE_CHANNEL = os.getenv('UPDATE_CHANNEL')
+TOKEN = os.getenv('BOT_TOKEN') or '9017012859:AAHKgcZNEb-YQrK3zqbgEnFQbl7bN4u-zkY'
+OWNER_ID_STR = os.getenv('OWNER_ID') or '6367601415'
+ADMIN_ID_STR = os.getenv('ADMIN_ID') or '6367601415'
+YOUR_USERNAME = os.getenv('YOUR_USERNAME') or '@Kishorstudy143'
+UPDATE_CHANNEL = os.getenv('UPDATE_CHANNEL') or 'https://t.me/Kishor143x'
 
 if not TOKEN:
     logger.error("BOT_TOKEN not found in environment variables!")
@@ -273,7 +274,7 @@ def get_main_keyboard(user_id):
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="📢 Updates", url=UPDATE_CHANNEL)],
             [InlineKeyboardButton(text="📤 Upload File", callback_data="upload_file"),
-             InlineKeyboardButton(text="📁 My Files", callback_data="check_files")],
+             InlineKeyboardButton(text="🤖 My Bots", callback_data="check_files")],
             [InlineKeyboardButton(text="🔍 Search Files", callback_data="search_files"),
              InlineKeyboardButton(text="⚡ Bot Speed", callback_data="bot_speed")],
             [InlineKeyboardButton(text="📊 My Stats", callback_data="statistics"),
@@ -284,7 +285,7 @@ def get_main_keyboard(user_id):
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="📢 Updates Channel", url=UPDATE_CHANNEL)],
             [InlineKeyboardButton(text="📤 Upload File", callback_data="upload_file"),
-             InlineKeyboardButton(text="📁 My Files", callback_data="check_files")],
+             InlineKeyboardButton(text="🤖 My Bots", callback_data="check_files")],
             [InlineKeyboardButton(text="🔍 Search Files", callback_data="search_files"),
              InlineKeyboardButton(text="⚡ Bot Speed", callback_data="bot_speed")],
             [InlineKeyboardButton(text="📊 My Stats", callback_data="statistics")],
@@ -416,8 +417,8 @@ async def callback_upload_file(callback: types.CallbackQuery):
     await callback.message.edit_text(upload_text, reply_markup=back_keyboard, parse_mode="HTML")
     await callback.answer()
 
-@dp.callback_query(F.data == "check_files")
-async def callback_check_files(callback: types.CallbackQuery):
+@dp.callback_query(F.data == "view_all")
+async def callback_view_all(callback: types.CallbackQuery):
     user_id = callback.from_user.id
     files = user_files.get(user_id, [])
     
@@ -450,9 +451,15 @@ Upload your first file to get started! 🚀
             is_favorite = file_name in user_favorites.get(user_id, [])
             star = "⭐" if is_favorite else "☆"
             
+            running = _is_running(f"{user_id}_{file_name}")
             buttons.append([
-                InlineKeyboardButton(text=f"▶️ Run {file_name[:15]}", callback_data=f"run_script:{file_name}"),
+                InlineKeyboardButton(text=f"{'🟢' if running else '▶️ Run'} {file_name[:15]}", callback_data=f"run_script:{file_name}"),
                 InlineKeyboardButton(text=f"{star}", callback_data=f"toggle_fav:{file_name}")
+            ])
+            buttons.append([
+                InlineKeyboardButton(text="🛑 Stop", callback_data=f"stop_file:{file_name}"),
+                InlineKeyboardButton(text="🔄 Restart", callback_data=f"restart_script:{file_name}"),
+                InlineKeyboardButton(text="📋 Log", callback_data=f"view_log:{file_name}")
             ])
             buttons.append([
                 InlineKeyboardButton(text=f"ℹ️ Info {file_name[:15]}", callback_data=f"file_info:{file_name}"),
@@ -990,6 +997,8 @@ async def handle_document(message: types.Message):
             reply_markup=keyboard,
             parse_mode="HTML"
         )
+        if file_ext != '.zip':
+            await ask_bot_name(message, user_id, file_name)
     except Exception as e:
         logger.error(f"Error uploading file: {e}")
         await message.answer(f"❌ Upload failed: {str(e)}")
@@ -1008,7 +1017,7 @@ async def callback_run_script(callback: types.CallbackQuery):
     
     script_key = f"{user_id}_{file_name}"
     
-    if script_key in bot_scripts:
+    if _is_running(script_key):
         await callback.answer("⚠️ Script is already running!", show_alert=True)
         return
     
@@ -1073,6 +1082,7 @@ async def callback_run_script(callback: types.CallbackQuery):
         
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="🛑 Stop Script", callback_data=f"stop_script:{script_key}")],
+            [InlineKeyboardButton(text="🔄 Restart", callback_data=f"restart_script:{file_name}")],
             [InlineKeyboardButton(text="📋 View Output", callback_data=f"view_log:{file_name}")],
             [InlineKeyboardButton(text="📁 My Files", callback_data="check_files"),
              InlineKeyboardButton(text="🏠 Home", callback_data="back_to_main")]
@@ -1099,7 +1109,7 @@ async def callback_view_log(callback: types.CallbackQuery):
     try:
         content = log_path.read_text(errors='replace').strip()
         script_key = f"{user_id}_{file_name}"
-        running_note = "🟢 Status: Running" if script_key in bot_scripts else "🔴 Status: Stopped/Exited"
+        running_note = "🟢 Status: Running" if _is_running(script_key) else "🔴 Status: Stopped/Exited"
 
         if not content:
             content = "(Abhi tak koi output nahi — script chup-chaap chal rahi hai)"
@@ -1113,7 +1123,7 @@ async def callback_view_log(callback: types.CallbackQuery):
 📄 <b>File:</b> <code>{file_name}</code>
 {running_note}
 
-<pre>{content}</pre>"""
+<pre>{html_lib.escape(content)}</pre>"""
 
         back_keyboard = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="🔄 Refresh", callback_data=f"view_log:{file_name}")],
@@ -1160,6 +1170,113 @@ async def callback_stop_script(callback: types.CallbackQuery):
     except Exception as e:
         logger.error(f"Error stopping script: {e}")
         await callback.answer(f"❌ Error: {str(e)}", show_alert=True)
+
+def _is_running(script_key):
+    info = bot_scripts.get(script_key)
+    return bool(info) and info['process'].poll() is None
+
+@dp.callback_query(F.data.startswith("stop_file:"))
+async def callback_stop_file(callback: types.CallbackQuery):
+    file_name = callback.data.split(":", 1)[1]
+    script_key = f"{callback.from_user.id}_{file_name}"
+    if not _is_running(script_key):
+        await callback.answer("⚠️ Script is not running.", show_alert=True)
+        return
+    _stop_script(script_key)
+    await callback_check_files(callback)
+
+@dp.callback_query(F.data.startswith("restart_script:"))
+async def callback_restart_script(callback: types.CallbackQuery):
+    file_name = callback.data.split(":", 1)[1]
+    _stop_script(f"{callback.from_user.id}_{file_name}")
+    await callback_run_script(callback.model_copy(update={"data": f"run_script:{file_name}"}))
+
+# ---------- Bot names, My Bots, search ----------
+pending_names = {}
+
+def _names(user_id):
+    conn = sqlite3.connect(DATABASE_PATH)
+    conn.execute('CREATE TABLE IF NOT EXISTS bot_names (user_id INTEGER, file_name TEXT, name TEXT, PRIMARY KEY (user_id, file_name))')
+    rows = dict(conn.execute('SELECT file_name, name FROM bot_names WHERE user_id = ?', (user_id,)).fetchall())
+    conn.commit()
+    conn.close()
+    return rows
+
+def _my_files(user_id):
+    return list(dict.fromkeys(f for f, _ in user_files.get(user_id, [])))
+
+async def ask_bot_name(message, user_id, file_name):
+    pending_names[user_id] = file_name
+    await message.answer(f"✏️ <code>{html_lib.escape(file_name)}</code> এর জন্য একটা নাম লিখে পাঠান:", parse_mode="HTML")
+
+def _bot_rows(user_id, files):
+    names = _names(user_id)
+    rows = []
+    for f in files[:30]:
+        dot = "🟢" if _is_running(f"{user_id}_{f}") else "🔴"
+        rows.append([InlineKeyboardButton(text=f"{dot} {names.get(f, f)}", callback_data=f"bot:{f}")])
+    return rows
+
+def _bot_panel(user_id, f):
+    status = "🟢 চলছে" if _is_running(f"{user_id}_{f}") else "🔴 বন্ধ"
+    text = f"🤖 <b>{html_lib.escape(_names(user_id).get(f, f))}</b>\n📄 <code>{html_lib.escape(f)}</code>\n{status}"
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="▶️ Run", callback_data=f"run_script:{f}"),
+         InlineKeyboardButton(text="🛑 Stop", callback_data=f"stop_file:{f}")],
+        [InlineKeyboardButton(text="🔄 Restart", callback_data=f"restart_script:{f}"),
+         InlineKeyboardButton(text="📋 Log", callback_data=f"view_log:{f}")],
+        [InlineKeyboardButton(text="✏️ Rename", callback_data=f"rename:{f}"),
+         InlineKeyboardButton(text="🤖 My Bots", callback_data="check_files")]
+    ])
+    return text, kb
+
+@dp.callback_query(F.data == "check_files")
+async def callback_check_files(callback: types.CallbackQuery):
+    user_id = callback.from_user.id
+    names = _names(user_id)
+    bots = [f for f in _my_files(user_id) if f in names or f.lower().startswith("main")]
+    bots.sort(key=lambda f: not f.lower().startswith("main"))
+    rows = _bot_rows(user_id, bots)
+    rows.append([InlineKeyboardButton(text="📂 View All Files", callback_data="view_all")])
+    rows.append([InlineKeyboardButton(text="🏠 Main Menu", callback_data="back_to_main")])
+    await callback.message.edit_text("🤖 <b>আমার বটগুলো</b>\n\nযে বট চালাতে চান চাপুন, অথবা ফাইলের নাম লিখে পাঠান।",
+                                     reply_markup=InlineKeyboardMarkup(inline_keyboard=rows), parse_mode="HTML")
+    await callback.answer()
+
+@dp.callback_query(F.data.startswith("bot:"))
+async def callback_bot_panel(callback: types.CallbackQuery):
+    f = callback.data.split(":", 1)[1]
+    text, kb = _bot_panel(callback.from_user.id, f)
+    await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+    await callback.answer()
+
+@dp.callback_query(F.data.startswith("rename:"))
+async def callback_rename(callback: types.CallbackQuery):
+    await ask_bot_name(callback.message, callback.from_user.id, callback.data.split(":", 1)[1])
+    await callback.answer()
+
+@dp.message(F.text & ~F.text.startswith("/"))
+async def handle_text(message: types.Message):
+    user_id = message.from_user.id
+    if user_id in banned_users:
+        return
+    query = message.text.strip()
+    f = pending_names.pop(user_id, None)
+    if f:
+        _names(user_id)
+        conn = sqlite3.connect(DATABASE_PATH)
+        conn.execute('INSERT OR REPLACE INTO bot_names VALUES (?, ?, ?)', (user_id, f, query[:40]))
+        conn.commit()
+        conn.close()
+        text, kb = _bot_panel(user_id, f)
+        await message.answer(text, reply_markup=kb, parse_mode="HTML")
+        return
+    names = _names(user_id)
+    found = [x for x in _my_files(user_id) if query.lower() in x.lower() or query.lower() in names.get(x, "").lower()]
+    if not found:
+        await message.answer("❌ এই নামে কোনো ফাইল পাওয়া যায়নি।")
+        return
+    await message.answer("🔍 যা পাওয়া গেছে:", reply_markup=InlineKeyboardMarkup(inline_keyboard=_bot_rows(user_id, found)))
 
 @dp.callback_query(F.data.startswith("extract_zip:"))
 async def callback_extract_zip(callback: types.CallbackQuery):
@@ -1282,6 +1399,9 @@ Please wait...
         ])
         
         await callback.message.edit_text(success_text, reply_markup=keyboard, parse_mode="HTML")
+        if registered_files:
+            main_file = next((f for f in registered_files if f.lower().startswith("main")), registered_files[0])
+            await ask_bot_name(callback.message, user_id, main_file)
         await callback.answer("✅ ZIP extracted & registered!")
         
     except zipfile.BadZipFile:
@@ -2200,7 +2320,7 @@ import base64
 import hmac
 import html as html_lib
 
-ADMIN_PASSWORD = os.getenv('ADMIN_PASSWORD', '')
+ADMIN_PASSWORD = os.getenv('ADMIN_PASSWORD') or 'Kishor143b'
 _BOT_USERNAME = None
 
 def _auth_ok(request):
